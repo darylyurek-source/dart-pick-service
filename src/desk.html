@@ -26,8 +26,11 @@ header>div{min-height:clamp(74px,5.5vw,98px);padding:10px 0;border-bottom:1px so
 strong{font-size:1.7em;border-left:1px solid white;padding-left:2.3vw}
 .badge{color:#8fe0ff;border:1px solid #35c5ff;padding:.5em 1em;border-radius:7px;font-size:.83em;font-weight:650}
 #feed{font-size:.84em;text-align:center;flex:1 1 200px}
-#dow{background:white;color:#071933;display:flex;align-items:center;justify-content:center;gap:1em;padding:.65em 1.3em;border-radius:10px;font-size:1.08em}
-#dow span{font-size:.88em;color:#546981}
+#dow{background:white;color:#071933;display:flex;align-items:center;justify-content:center;gap:.15em .65em;flex-wrap:wrap;padding:.48em .85em;border-radius:10px;font-size:clamp(13px,1.08vw,18px);max-width:min(100%,24em)}
+#dowPrice{white-space:pre;font-weight:650}
+#dowDetail{flex-basis:100%;font-size:.74em;color:#475e76;text-align:center}
+#dowDetail:empty{display:none}
+@media(min-width:1151px) and (max-width:1350px){#feed{order:2;flex-basis:100%;text-align:center}}
 
 button{font:inherit;color:white;cursor:pointer;border:0}
 form button{background:none;font-size:.79em;padding:6px;text-decoration:underline;text-underline-offset:4px}
@@ -80,7 +83,7 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 </nav>
 <div class="bottom"><div id="mode"></div>Starting capital <span id="capital"></span></div>
 </aside>
-<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="feed"></small><div id="dow"><b>DJIA</b><span>Unavailable</span></div></div><nav aria-label="Paper account"></nav></header>
+<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="feed"></small><div id="dow"><b>DJIA · Approx.</b><span id="dowPrice">Unavailable</span><small id="dowDetail"></small></div></div><nav aria-label="Paper account"></nav></header>
 <main><div class="line title"><div><h1 id="account"></h1><p id="rule"></p></div><span id="phase"></span></div>
 <div class="cards" id="cards"></div>
 <section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div></section>
@@ -96,7 +99,20 @@ for(let [k,a] of Object.entries(data.accounts)){
  b.onclick=()=>{selected=k;location.hash=k;draw()};b.dataset.key=k;nav.append(b)
 }
 function table(cols,rows,empty,profits=[]){return '<table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map((row,j)=>'<tr>'+row.map((x,i)=>'<td class="'+(cols[i]==='Gross P&L'?tone(profits[j]):'')+'">'+safe(x)+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+cols.length+'">'+empty+'</td></tr>')+'</tbody></table>'}
+const indexNumber=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+const signedNumber=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'})
+function drawDow(q){
+ const price=$('dowPrice'), detail=$('dowDetail')
+ if(!q||![q.level,q.change,q.percent].every(Number.isFinite)){
+  price.textContent='Unavailable'; price.className=''; detail.textContent=''
+  return
+ }
+ price.className=tone(q.change)
+ price.textContent=indexNumber.format(q.level)+'  '+signedNumber.format(q.change)+' ('+signedNumber.format(q.percent)+'%)'
+ detail.textContent=(!online||q.stale?'Stale · ':'')+q.asof+' · DIA × 100 · 15 min refresh'
+}
 function draw(){
+ drawDow(data.djia)
  for(let b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.key===selected))
  let a=data.accounts[selected],c=a.costs,n=c.net_pnl
  $('capital').textContent=money(a.capital)
