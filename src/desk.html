@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DART 2 · Paper trading</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f7;color:#172e41;font:15px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}main,header>div,nav{width:min(1160px,94%);margin:auto}header{background:#102940;color:white}header>div,.line{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header>div{padding:19px 0}strong{font-size:21px;letter-spacing:1px}small{font-size:12px;letter-spacing:.4px}header small{color:#a9c7da}.badge{font-size:12px;color:#8de2d2;border:1px solid #477776;padding:4px 9px;border-radius:5px}nav,.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}button{font:inherit;text-align:left;color:#c9dbea;background:#1e3a52;border:0;border-bottom:4px solid transparent;padding:13px 16px;cursor:pointer;border-radius:9px 9px 0 0}button:hover{background:#2b4b64}button[aria-pressed=true]{background:white;color:#102940;border-color:#00a88e}button small,button b{display:block}main{padding-bottom:32px}h1{font-size:26px;letter-spacing:-.6px;margin:0}h2{font-size:16px;margin:0}p{margin:3px 0;color:#586f80}.title{margin:24px 0 17px}.cards{grid-template-columns:repeat(4,1fr)}article,section{background:white;border-radius:10px;border:1px solid #dde5ea;overflow:hidden}article{padding:16px}article b{display:block;font-size:clamp(18px,2vw,27px)}article small,section small,footer{color:#597183}section{margin-top:16px}section .line{padding:15px 18px}section div.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}td,th{padding:11px 17px;border-top:1px solid #e4ebf0}th{font-size:12px;background:#f7f9fb;color:#50667b}td:first-child,th:first-child{text-align:left}td.empty{text-align:center;color:#60788a;padding:26px}.up{color:#007968}.down{color:#b63f32}#phase{border-radius:6px;background:#dce6ee;padding:6px 12px;font-size:14px}footer{margin:18px 0;font-size:13px}#fees{display:flex;flex-wrap:wrap;gap:10px 24px;padding:0 18px 15px}#fees b{margin-left:6px} @media(max-width:680px){button{padding:10px 6px;font-size:13px}button small{font-size:11px}.cards{grid-template-columns:repeat(2,1fr)}nav{gap:4px}article{padding:10px}header>div{gap:6px}h1{font-size:22px}td,th{padding:9px}}
+</style>
+<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="feed"></small></div><nav aria-label="Paper account"></nav></header>
+<main><div class="line title"><div><h1 id="account"></h1><p id="rule"></p></div><span id="phase"></span></div>
+<div class="cards" id="cards"></div>
+<section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div></section>
+<section><div class="line"><h2>Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
+<section><div class="line"><h2>Recent fills</h2><small id="count"></small></div><div class="scroll" id="fills"></div></section>
+<footer id="note"></footer></main>
+<script>
+let data=__DESK__,selected=location.hash.slice(1),online=true
+const $=id=>document.getElementById(id),nav=document.querySelector('nav'),usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}),money=x=>x==null?'—':usd.format(x),tone=x=>x>0?'up':x<0?'down':'',safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+if(!Object.hasOwn(data.accounts,selected))selected='morning'
+for(let [k,a] of Object.entries(data.accounts)){
+ let b=document.createElement('button');b.innerHTML='<b>'+safe(a.label)+'</b><small>'+a.start+' – '+a.stop+' ET</small>'
+ b.onclick=()=>{selected=k;location.hash=k;draw()};b.dataset.key=k;nav.append(b)
+}
+function table(cols,rows,empty){return '<table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(row=>'<tr>'+row.map(x=>'<td>'+safe(x)+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+cols.length+'">'+empty+'</td></tr>')+'</tbody></table>'}
+function draw(){
+ for(let b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.key===selected))
+ let a=data.accounts[selected],c=a.costs,n=c.net_pnl
+ $('account').textContent=a.label
+ $('rule').textContent=(a.reverse?'Reversed DART B2 direction':'Standard DART B2 direction')+' · '+a.start+' – '+a.stop+' ET'
+ $('phase').textContent=online?a.status:'Disconnected'
+ $('feed').textContent=!online?'Connection lost · Last known values':location.protocol==='file:'?'OFFLINE PREVIEW':data.status+' · '+(data.date||'No session')+' · Last frame '+(data.feed||'—')+' ET'
+ $('cards').innerHTML=[['Starting capital',money(a.capital)],['Gross P&L',money(c.gross_pnl),c.gross_pnl],['Net P&L',money(n),n],['Net equity',money(n==null?null:a.capital+n)]].map(([l,v,x])=>'<article><small>'+l+'</small><b class="'+tone(x)+'">'+v+'</b></article>').join('')
+ $('slots').textContent=a.positions.length+' / '+a.limit+' slots · '+a.closed+' closed'
+ $('positions').innerHTML=table(['Symbol','Side','Shares','Last price','Gross P&L','Order'],a.positions.map(x=>[x.symbol,x.side,x.shares,money(x.mark),money(x.gross),x.pending||'—']),'No open positions')
+ $('fees').innerHTML=[['Commissions',c.commissions],['Regulatory fees',c.regulatory_fees],['Additional slippage',c.additional_slippage]].map(([l,v])=>'<span>'+l+' <b>'+money(v)+'</b></span>').join('')
+ $('count').textContent=a.fill_count+' total · Latest 50'
+ $('fills').innerHTML=table(['Time ET','Symbol','Action','Shares','Fill price'],a.fills.map(x=>[x.time,x.symbol,x.action,x.shares,x.price]),'No fills recorded')
+ $('note').textContent='Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
+}
+draw()
+if(location.pathname.startsWith('/dart2')){
+ const form=document.createElement('form');form.method='post';form.action='/dart2/logout'
+ form.innerHTML='<button type="submit">Sign out</button>';document.querySelector('header>div').append(form)
+}
+if(location.protocol!=='file:')setInterval(async()=>{try{let r=await fetch(location.pathname.startsWith('/dart2')?'/dart2/state':'/state',{cache:'no-store',signal:AbortSignal.timeout(1800)});if(r.status===401){location.reload();return}if(!r.ok)throw Error();data=await r.json();online=true}catch{online=false}draw()},2000)
+</script></html>
