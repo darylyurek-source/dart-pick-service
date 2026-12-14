@@ -14,6 +14,7 @@ aside nav>*{display:flex;align-items:center;gap:1em;padding:.7em 1em;border-radi
 aside [aria-current]{background:#0b6ecb}
 svg{width:1.5em;height:1.5em;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 aside nav [aria-disabled]{cursor:default}
+#capital{display:block;font-weight:650}
 .bottom{margin:auto .5vw 0;padding:1.1em 0 1.8em;border-top:1px solid #c3d6ee}
 #mode{display:flex;align-items:center;gap:8px;font-size:.86em;margin-bottom:.8em}
 #mode:before{content:'';width:11px;height:11px;background:#9ebad7;border-radius:50%}
@@ -44,6 +45,7 @@ h1,h2,p{margin:0}h1{font-size:1.65em}h2{font-size:1.17em;letter-spacing:-.02em}
 .cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space)}
 article,section{background:white;border-radius:10px;border:1px solid var(--border);overflow:hidden}
 article{padding:.55em 1em .65em}
+article small{display:block;min-height:2.8em;font-weight:550;color:#344966}
 article b{display:block;font-size:clamp(20px,2vw,38px);line-height:1.35;letter-spacing:-.025em;overflow-wrap:anywhere}
 section{margin-top:var(--space)}
 section .line{padding:.55em 1em}
@@ -76,7 +78,7 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 <span aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="m16 16 6 6"/></svg>Research</span>
 <span aria-disabled="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M10 1h4l1 3 2 1 3-1 2 3-2 3v3l2 3-2 4-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-4 2-3v-3L2 7l2-3 3 1 2-1z"/></svg>Admin</span>
 </nav>
-<div class="bottom"><div id="mode"></div>Baseline: <span id="capital"></span></div>
+<div class="bottom"><div id="mode"></div>Starting capital <span id="capital"></span></div>
 </aside>
 <header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="feed"></small><div id="dow"><b>DJIA</b><span>Unavailable</span></div></div><nav aria-label="Paper account"></nav></header>
 <main><div class="line title"><div><h1 id="account"></h1><p id="rule"></p></div><span id="phase"></span></div>
@@ -104,7 +106,20 @@ function draw(){
  $('rule').textContent=(a.reverse?'Reversed DART B2 direction':'Standard DART B2 direction')+' · '+a.start+' – '+a.stop+' ET'
  $('phase').textContent=online?a.status:'Disconnected'
  $('feed').textContent=!online?'Connection lost · Last known values':location.protocol==='file:'?'OFFLINE PREVIEW':data.status+' · '+(data.date||'No session')+' · Last frame '+(data.feed||'—')+' ET'
- $('cards').innerHTML=[['Starting capital',money(a.capital)],['Gross P&L',money(c.gross_pnl),c.gross_pnl],['Net P&L',money(n),n],['Net equity',money(n==null?null:a.capital+n)]].map(([l,v,x])=>'<article><small>'+l+'</small><b class="'+tone(x)+'">'+v+'</b></article>').join('')
+ const stats=a.performance||{}
+ const metrics=[
+  ["Today's Realized Gains",stats.realized,true],
+  ["Today's Realized + Unrealized Gains",n,true],
+  ['Total Positions Opened Today',stats.opened],
+  ['Press 1',stats.press_1],
+  ['Press 2',stats.press_2],
+  ['Press 3',stats.press_3],
+  ['Hard Stop Exits',stats.hard_stops],
+  ['Profit Protection Activations',stats.protection]
+ ]
+ $('cards').innerHTML=metrics.map(([label,value,financial])=>
+  '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
+  (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
  $('slots').textContent=a.positions.length+' / '+a.limit+' slots · '+a.closed+' closed'
  $('positions').innerHTML=table(['Symbol','Side','Shares','Last price','Gross P&L','Order'],a.positions.map(x=>[x.symbol,x.side,x.shares,money(x.mark),money(x.gross),x.pending||'—']),'No open positions',a.positions.map(x=>x.gross))
  $('fees').innerHTML=[['Commissions',c.commissions],['Regulatory fees',c.regulatory_fees],['Additional slippage',c.additional_slippage]].map(([l,v])=>'<span>'+l+' <b>'+money(v)+'</b></span>').join('')
