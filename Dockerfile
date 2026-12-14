@@ -6,4 +6,4 @@ COPY src ./src
 COPY sql ./sql
 ENV NODE_ENV=production
 EXPOSE 8080
-CMD ["node", "src/server.js"]
+CMD ["sh", "/app/src/start.sh"]
