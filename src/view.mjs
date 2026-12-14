@@ -44,7 +44,7 @@ function desk(req,res){
  res.setHeader('Cache-Control','private, no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');
- res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'self'");
+ res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'self'");
  res.setHeader('Content-Type','text/html; charset=utf-8');
  const sid=/(?:^|;\s*)__Secure-dartdesk=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
  const cookie=(v,age)=>res.setHeader('Set-Cookie','__Secure-dartdesk='+v+'; HttpOnly; Secure; SameSite=Strict; Path=/dart2; Max-Age='+age);
