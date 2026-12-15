@@ -87,6 +87,24 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 .months td[aria-current]{outline:2px solid #108c86;outline-offset:-2px}
 #calendarNote{font-size:.88em;color:#536780;margin:5px 3px 0}
 @media(max-width:720px){.months{grid-template-columns:1fr;gap:4px}#selection{padding:10px}}
+#history .line{flex-wrap:wrap;gap:6px}
+#history small{color:#41536a}
+#historyRows{font-size:.92em;padding:0 1em .65em}
+#historyRows td,#historyRows th{padding:.5em .7em}
+#historyRows th{white-space:normal}
+#historyRows tfoot small{font-weight:400}
+#historyRows button{background:transparent;color:var(--navy);font-weight:600;padding:.2em}
+#historyRows button:hover{text-decoration:underline}
+#historyRows button::before{content:'▸';display:inline-block;width:1.2em}
+#historyRows button[aria-expanded=true]::before{content:'▾'}
+#historyRows tfoot{background:var(--pale);font-weight:700}
+.tickers{white-space:normal;padding:.5em;line-height:1.8}
+.dailySettings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr));gap:4px 12px;margin:.35em 0;white-space:normal}
+.dailySettings div{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f3f7fc;padding:.55em .7em;border-radius:5px}
+.dailySettings dd{font-weight:650;text-align:right;margin:0}
+.dailySettings small{display:block;font-weight:400;font-size:.82em}
+.dailySettings .changed,#history mark{background:#ffeb85;color:#302600}
+#history mark{padding:2px 5px;border-radius:4px}
 </style>
 <body>
 <aside>
@@ -108,6 +126,8 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 <section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div><div id="awaiting" hidden></div></section>
 <section><div class="line"><h2>Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
 <section><div class="line"><h2>Today's Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
+<section id="history"><div class="line"><h2>History · Last 30 Trading Days</h2><small>Select a date for settings · <mark>Changed since previous session</mark></small></div>
+<div class="scroll" id="historyRows"></div></section>
 <footer id="note"></footer></main>
 <script>
 let data=__DESK__,selected=location.hash.slice(1),online=true
@@ -191,7 +211,78 @@ function showCalendar(){
  if(today!==lastMonthDay)paintCalendar(today)
  if(!calendarTimer){refreshCalendar();calendarTimer=setInterval(refreshCalendar,60000)}
 }
+const labels={
+ start:'Start time (ET)',last_entry:'Scheduled close (ET)',investment:'Initial investment',
+ press_1_bps:'Press 1',press_2_bps:'Press 2',press_3_bps:'Press 3',
+ press_1:'Press 1',press_2:'Press 2',press_3:'Press 3',press_amount:'Investment per press',
+ hard_loss:'Hard loss stop',trail_start:'Trailing stop activation',giveback:'Trailing stop giveback',
+ protection_start:'Profit protection activation',gain_percent:'Profit protection sale',
+ limit:'Maximum simultaneous positions',investment_limit:'Investment limit',minimum_shares:'Minimum shares',
+ bench_minutes:'Penalty bench',reverse_direction:'Direction',capital:'Starting capital',margin:'Margin',
+ collection:'Data collection (ET)'
+}
+function formatSetting(key,value){
+ if(key.endsWith('_bps'))return (value/100).toFixed(2)+'%'
+ if(key==='gain_percent')return value+'%'
+ if(key==='bench_minutes')return value+' min'
+ if(key==='reverse_direction')return value?'Reversed':'Standard'
+ if(typeof value==='number'&&!['minimum_shares','limit'].includes(key))return money(value).replace(/\.00$/,'')
+ return safe(value)
+}
+function selectionDetails(values,previous){
+ const keys=Object.keys(labels).filter(k=>Object.hasOwn(values,k))
+ return '<dl class="dailySettings">'+keys.map(k=>{
+  const changed=previous && Object.hasOwn(previous,k) && previous[k]!==values[k]
+  const before=changed?'<small>Previously '+formatSetting(k,previous[k])+'</small>':''
+  return '<div'+(changed?' class="changed"':'')+'><dt>'+labels[k]+'</dt><dd>'+before+formatSetting(k,values[k])+'</dd></div>'
+ }).join('')+'</dl>'
+}
+let lastHistory
+function tickerList(tickers){
+ if(!tickers)return 'Individual tickers unavailable for this archived session.'
+ const seen=new Map()
+ return tickers.map(symbol=>{
+  const n=(seen.get(symbol)||0)+1
+  seen.set(symbol,n)
+  return safe(symbol)+(n>1?' ('+n+')':'')
+ }).join(' · ') || 'No positions opened'
+}
+function drawHistory(){
+ const box=$('historyRows'), history=data.accounts[selected].history
+ const signature=JSON.stringify([selected,history,data.history_error])
+ if(signature===lastHistory)return
+ lastHistory=signature
+ if(!history?.rows.length){
+  box.textContent=data.history_error?'History unavailable.':'No completed sessions recorded yet.'
+  return
+ }
+ const opened=new Set([...box.querySelectorAll('button[aria-expanded=true]')].map(b=>b.id))
+ const amount=x=>'<td class="'+tone(x)+'">'+money(x)+'</td>'
+ const percent=x=>'<td class="'+tone(x)+'">'+(x==null?'—':x.toFixed(2)+'%')+'</td>'
+ function cells(r){
+  return '<td>'+(r.count??'—')+'</td>'+amount(r.net)+percent(r.percent)+amount(r.cumulative)+'<td>'+money(r.cash)+'</td>'
+ }
+ let previous=history.previous
+ const rows=history.rows.map(r=>{
+  const id=selected+'-'+r.day, open=opened.has(id)
+  const fields='<div class="tickers"><b>Stocks traded</b> · '+tickerList(r.tickers)+'</div>'+selectionDetails(r.settings,previous)
+  previous=r.settings
+  return '<tr><td><button type="button" id="'+id+'" aria-expanded="'+open+'" aria-controls="details-'+id+'">'+safe(r.day)+'</button></td>'+cells(r)+'</tr>'+
+   '<tr id="details-'+id+'"'+(open?'':' hidden')+'><td colspan="6">'+fields+'</td></tr>'
+ }).join('')
+ box.innerHTML='<table><thead><tr><th>Date</th><th>Stocks Traded</th><th>Cash Made<br><small>After costs</small></th><th>Daily Return</th><th>Cumulative Cash Made</th><th>Closing Cash</th></tr></thead><tbody>'+rows+
+  '</tbody><tfoot><tr><th>Window total<br><small>Average daily return</small></th>'+cells(history.total)+'</tr></tfoot></table>'
+}
+$('historyRows').onclick=event=>{
+ const button=event.target.closest('button')
+ if(!button)return
+ const open=button.getAttribute('aria-expanded')!=='true'
+ button.setAttribute('aria-expanded',String(open))
+ $(button.getAttribute('aria-controls')).hidden=!open
+}
+
 function draw(){
+ drawHistory()
  showCalendar()
  drawDow(data.djia)
  for(let b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.key===selected))
@@ -217,14 +308,16 @@ function draw(){
  $('cards').innerHTML=metrics.map(([label,value,financial])=>
   '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
   (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
+ const asOf=data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
+ const pendingExit={trailing_exit:'Trailing stop · Exit pending',hard_loss:'Hard stop · Exit pending',mandatory:'Mandatory close · Exit pending'}
  const held=a.positions.filter(x=>x.shares>0),waiting=a.pending_entries||a.positions.filter(x=>x.shares===0)
- $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'
+ $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'+asOf
  $('awaiting').hidden=!waiting.length && a.reconciled!==false
  $('awaiting').textContent=(a.reconciled===false?'Fill reconciliation mismatch. ':'')+(waiting.length?'Awaiting first fill · '+waiting.map(x=>x.symbol+' '+x.side).join(', '):'')
- $('positions').innerHTML=table(['Position','Symbol','Side','Shares','Last price','Gross P&L','Order'],held.map(x=>[x.position?'#'+x.position:'—',x.symbol,x.side,x.shares,money(x.mark),money(x.gross),x.pending||'—']),'No open positions',held.map(x=>x.gross))
+ $('positions').innerHTML=table(['Position','Symbol','Side','Shares','Last price','Gross P&L','Order'],held.map(x=>[x.position?'#'+x.position:'—',x.symbol,x.side,x.shares,money(x.mark),money(x.gross),pendingExit[x.pending]||x.pending||'—']),'No open positions',held.map(x=>x.gross))
  $('fees').innerHTML=[['Commissions',c.commissions],['Regulatory fees',c.regulatory_fees],['Additional slippage',c.additional_slippage]].map(([l,v])=>'<span>'+l+' <b>'+money(v)+'</b></span>').join('')
  const rows=a.closed_positions||[]
- $('count').textContent=rows.length+' closed · Newest first'
+ $('count').textContent=rows.length+' closed · Newest first'+asOf
  const exitReason={hard_loss:'Hard stop',trailing_exit:'Trailing stop',mandatory:'Mandatory close',protection:'Profit protection'}
  const price=v=>'$'+v.toFixed(4)
  $('closedPositions').innerHTML=table(['Position','Symbol','Side','Opened ET','Closed ET','Shares','Avg entry','Avg exit','Net P&L','Exit reason'],
@@ -233,10 +326,6 @@ function draw(){
  $('note').textContent='Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
 }
 draw()
-if(location.pathname.startsWith('/dart2')){
- const form=document.createElement('form');form.method='post';form.action='/dart2/logout'
- form.innerHTML='<button type="submit">Sign out</button>';document.querySelector('header>div').insertBefore(form,$('dow'))
-}
 if(location.protocol!=='file:'){
  let request=0
  async function refresh(){
@@ -244,10 +333,12 @@ if(location.protocol!=='file:'){
   try{
    const r=await fetch(location.pathname.startsWith('/dart2')?'/dart2/state':'/state',{cache:'no-store',signal:AbortSignal.timeout(1800)})
    if(id!==request)return
-   if(r.status===401){location.reload();return}
    if(!r.ok)throw Error()
    const next=await r.json()
    if(id!==request)return
+   // Keep both tables on the same snapshot, even after a delayed response.
+   if(next.date && data.date && (next.date<data.date ||
+      (next.date===data.date && next.updated && data.updated && next.updated<data.updated)))throw Error()
    data=next;online=true
   }catch{if(id!==request)return;online=false}
   draw()
