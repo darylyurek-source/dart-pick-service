@@ -71,6 +71,22 @@ header,main{padding-inline:3vw}main{padding-top:16px}header>div{gap:8px}strong{f
 header nav button{font-size:12px;padding:8px 4px}button b{font-size:1em}button small{font-size:10px}
 td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{font-size:20px}#rule{font-size:12px}#phase{font-size:12px}#fees{flex-direction:column}
 }
+#selection{padding:12px 16px 15px;font-size:clamp(12px,.87vw,15px)}
+#selection .line{padding:0;gap:6px}
+#selection h2{font-size:1em;letter-spacing:.04em;text-transform:uppercase}
+.legend{display:flex;gap:16px;align-items:center}
+.legend i{display:inline-block;width:1em;height:.72em;margin-right:5px;border-radius:2px}
+.months{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.months table{table-layout:fixed;border-collapse:separate;border-spacing:3px}
+.months caption{font-weight:700;padding:4px 0 0}
+.months td,.months th{font-size:.93em;text-align:center;padding:2px 0;border:1px solid #d6dde6;border-radius:2px}
+.months th{background:none;border:0;color:#55657a;font-weight:500}
+.months td:empty{border:0}
+#selection .active{background:#32527a;color:white;border-color:#32527a;font-weight:650}
+#selection .quiet{background:#edd8a5;color:#423316;border-color:#edd8a5;font-weight:650}
+.months td[aria-current]{outline:2px solid #108c86;outline-offset:-2px}
+#calendarNote{font-size:.88em;color:#536780;margin:5px 3px 0}
+@media(max-width:720px){.months{grid-template-columns:1fr;gap:4px}#selection{padding:10px}}
 </style>
 <body>
 <aside>
@@ -86,9 +102,12 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 <header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="feed"></small><div id="dow"><b>DJIA · Approx.</b><span id="dowPrice">Unavailable</span><small id="dowDetail"></small></div></div><nav aria-label="Paper account"></nav></header>
 <main><div class="line title"><div><h1 id="account"></h1><p id="rule"></p></div><span id="phase"></span></div>
 <div class="cards" id="cards"></div>
-<section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div></section>
+<section id="selection" hidden>
+<div class="line"><h2>Selection Calendar</h2><div class="legend"><span><i class="active"></i>B · Active</span><span><i class="quiet"></i>C · Quiet</span></div></div>
+<div class="months" id="months"></div><div id="calendarNote"></div></section>
+<section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div><div id="awaiting" hidden></div></section>
 <section><div class="line"><h2>Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
-<section><div class="line"><h2>Recent fills</h2><small id="count"></small></div><div class="scroll" id="fills"></div></section>
+<section><div class="line"><h2>Today's Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
 <footer id="note"></footer></main>
 <script>
 let data=__DESK__,selected=location.hash.slice(1),online=true
@@ -98,7 +117,7 @@ for(let [k,a] of Object.entries(data.accounts)){
  let b=document.createElement('button');b.innerHTML='<b>'+safe(a.label)+'</b><small>'+a.start+' – '+a.stop+' ET</small>'
  b.onclick=()=>{selected=k;location.hash=k;draw()};b.dataset.key=k;nav.append(b)
 }
-function table(cols,rows,empty,profits=[]){return '<table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map((row,j)=>'<tr>'+row.map((x,i)=>'<td class="'+(cols[i]==='Gross P&L'?tone(profits[j]):'')+'">'+safe(x)+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+cols.length+'">'+empty+'</td></tr>')+'</tbody></table>'}
+function table(cols,rows,empty,profits=[]){return '<table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map((row,j)=>'<tr>'+row.map((x,i)=>'<td class="'+(['Gross P&L','Net P&L'].includes(cols[i])?tone(profits[j]):'')+'">'+safe(x)+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+cols.length+'">'+empty+'</td></tr>')+'</tbody></table>'}
 const indexNumber=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 const signedNumber=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'})
 function drawDow(q){
@@ -111,7 +130,69 @@ function drawDow(q){
  price.textContent=indexNumber.format(q.level)+'  '+signedNumber.format(q.change)+' ('+signedNumber.format(q.percent)+'%)'
  detail.textContent=(!online||q.stale?'Stale · ':'')+q.asof+' · DIA × 100 · 15 min refresh'
 }
+const archive={"2026-11-02":["B","2026-11-25T21:10:48.723Z","backfill",true],"2026-11-03":["B","2026-11-25T21:10:48.723Z","backfill",true],"2026-11-04":["B","2026-11-25T21:10:48.723Z","backfill",true],"2026-11-05":["B","2026-11-25T21:11:07.216Z","backfill",true],"2026-11-06":["B","2026-11-25T21:11:07.216Z","backfill",true],"2026-11-09":["B","2026-11-25T21:11:07.216Z","backfill",true],"2026-11-10":["B","2026-11-25T21:11:07.216Z","backfill",true],"2026-11-11":["B","2026-11-25T21:11:07.216Z","backfill",true],"2026-11-12":["B","2026-11-25T21:11:07.216Z","backfill",true],"2026-11-13":["B","2026-11-25T21:11:24.873Z","backfill",true],"2026-11-16":["B","2026-11-25T21:11:24.873Z","backfill",true],"2026-11-17":["B","2026-11-25T21:11:24.873Z","backfill",true],"2026-11-18":["B","2026-11-25T21:11:24.873Z","backfill",true],"2026-11-19":["B","2026-11-25T21:11:24.873Z","backfill",true],"2026-11-20":["B","2026-11-25T21:11:24.873Z","backfill",true],"2026-11-23":["B","2026-11-25T21:14:52.449Z","backfill",false],"2026-11-24":["B","2026-11-25T21:14:52.449Z","backfill",false],"2026-11-25":["C","2026-11-25T21:14:52.449Z","backfill",false],"2026-11-27":["C","2026-11-27T15:31:21.379Z","live",false],"2026-11-30":["C","2026-11-30T15:31:31.819Z","live",false],"2026-12-01":["B","2026-12-01T15:31:10.451Z","live",false],"2026-12-02":["B","2026-12-02T15:31:10.322Z","live",false],"2026-12-03":["C","2026-12-03T15:31:17.420Z","live",false],"2026-12-04":["C","2026-12-04T15:31:06.483Z","live",false],"2026-12-07":["C","2026-12-07T15:31:18.831Z","live",false],"2026-12-08":["C","2026-12-08T15:31:21.257Z","live",false],"2026-12-09":["B","2026-12-09T15:31:07.036Z","live",false],"2026-12-10":["B","2026-12-10T15:31:21.019Z","live",false],"2026-12-11":["C","2026-12-11T15:31:26.869Z","live",false]}
+const picks=new Map(Object.entries(archive))
+let calMessage='Archive only',lastMonthDay='',calendarTimer,calendarBusy=false
+const eastDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'})
+const decisionTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'medium'})
+function paintCalendar(today){
+ const [year,month]=today.split('-').map(Number)
+ const months=$('months')
+ months.replaceChildren()
+ for(const m of [month-2,month-1]){
+  const first=new Date(Date.UTC(year,m,1)),table=document.createElement('table')
+  table.createCaption().textContent=first.toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})
+  const head=table.createTHead().insertRow()
+  for(const weekday of ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']){
+   const th=document.createElement('th');th.scope='col';th.textContent=weekday[0];th.title=weekday;head.append(th)
+  }
+  const body=table.createTBody(),offset=first.getUTCDay(),count=new Date(Date.UTC(year,m+1,0)).getUTCDate()
+  for(let i=0;i<Math.ceil((offset+count)/7)*7;i++){
+   if(i%7===0)body.insertRow()
+   const cell=body.rows[body.rows.length-1].insertCell(),n=i-offset+1
+   if(n<1||n>count)continue
+   const day=first.toISOString().slice(0,8)+String(n).padStart(2,'0')
+   cell.dataset.day=day;cell.textContent=n
+   if(day===today)cell.setAttribute('aria-current','date')
+   const pick=picks.get(day)
+   if(!pick||i%7===0||i%7===6)continue
+   const [side,stamp,mode,fallback]=pick
+   const desc=fallback?'B default · insufficient history':side==='B'?'B · Active':'C · Quiet'
+   cell.title=day+' · '+desc+' · '+mode+' · '+decisionTime.format(new Date(stamp))+' ET'
+   cell.setAttribute('aria-label',cell.title)
+   if(!fallback){cell.className=side==='B'?'active':'quiet';cell.textContent=n+' '+side}
+  }
+  months.append(table)
+ }
+ $('calendarNote').textContent=[calMessage,year===2026&&month===12?'Nov 2–20 unshaded · insufficient history. Nov 23–25 backfilled.':''].filter(Boolean).join(' · ')
+ lastMonthDay=today
+}
+async function refreshCalendar(){
+ if(calendarBusy||location.protocol==='file:'||!location.pathname.startsWith('/dart2'))return
+ calendarBusy=true
+ try{
+  const r=await fetch('/dart2/calendar',{cache:'no-store',signal:AbortSignal.timeout(12000)})
+  if(!r.ok)throw Error()
+  const result=await r.json()
+  calMessage=result.status
+  for(const [day,pick] of Object.entries(result.picks)){
+   if(!picks.has(day))picks.set(day,pick)
+   else if(JSON.stringify(picks.get(day))!==JSON.stringify(pick))calMessage='Calendar conflict · first decision retained'
+  }
+ }catch{calMessage='Calendar source unavailable'}
+ finally{calendarBusy=false}
+ if(selected==='adaptive')paintCalendar(eastDay.format(new Date()))
+}
+function showCalendar(){
+ const visible=selected==='adaptive'
+ $('selection').hidden=!visible
+ if(!visible){clearInterval(calendarTimer);calendarTimer=null;return}
+ const today=eastDay.format(new Date())
+ if(today!==lastMonthDay)paintCalendar(today)
+ if(!calendarTimer){refreshCalendar();calendarTimer=setInterval(refreshCalendar,60000)}
+}
 function draw(){
+ showCalendar()
  drawDow(data.djia)
  for(let b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.key===selected))
  let a=data.accounts[selected],c=a.costs,n=c.net_pnl
@@ -136,11 +217,19 @@ function draw(){
  $('cards').innerHTML=metrics.map(([label,value,financial])=>
   '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
   (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
- $('slots').textContent=a.positions.length+' / '+a.limit+' slots · '+a.closed+' closed'
- $('positions').innerHTML=table(['Symbol','Side','Shares','Last price','Gross P&L','Order'],a.positions.map(x=>[x.symbol,x.side,x.shares,money(x.mark),money(x.gross),x.pending||'—']),'No open positions',a.positions.map(x=>x.gross))
+ const held=a.positions.filter(x=>x.shares>0),waiting=a.pending_entries||a.positions.filter(x=>x.shares===0)
+ $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'
+ $('awaiting').hidden=!waiting.length && a.reconciled!==false
+ $('awaiting').textContent=(a.reconciled===false?'Fill reconciliation mismatch. ':'')+(waiting.length?'Awaiting first fill · '+waiting.map(x=>x.symbol+' '+x.side).join(', '):'')
+ $('positions').innerHTML=table(['Position','Symbol','Side','Shares','Last price','Gross P&L','Order'],held.map(x=>[x.position?'#'+x.position:'—',x.symbol,x.side,x.shares,money(x.mark),money(x.gross),x.pending||'—']),'No open positions',held.map(x=>x.gross))
  $('fees').innerHTML=[['Commissions',c.commissions],['Regulatory fees',c.regulatory_fees],['Additional slippage',c.additional_slippage]].map(([l,v])=>'<span>'+l+' <b>'+money(v)+'</b></span>').join('')
- $('count').textContent=a.fill_count+' total · Latest 50'
- $('fills').innerHTML=table(['Time ET','Symbol','Action','Shares','Fill price'],a.fills.map(x=>[x.time,x.symbol,x.action,x.shares,x.price]),'No fills recorded')
+ const rows=a.closed_positions||[]
+ $('count').textContent=rows.length+' closed · Newest first'
+ const exitReason={hard_loss:'Hard stop',trailing_exit:'Trailing stop',mandatory:'Mandatory close',protection:'Profit protection'}
+ const price=v=>'$'+v.toFixed(4)
+ $('closedPositions').innerHTML=table(['Position','Symbol','Side','Opened ET','Closed ET','Shares','Avg entry','Avg exit','Net P&L','Exit reason'],
+  rows.map(x=>['#'+x.position,x.symbol,x.side,x.opened,x.closed,x.shares,price(x.entry),price(x.exit),money(x.net),exitReason[x.reason]||x.reason]),
+  a.closed?'Closed position details unavailable':'No positions closed today',rows.map(x=>x.net))
  $('note').textContent='Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
 }
 draw()
@@ -148,5 +237,27 @@ if(location.pathname.startsWith('/dart2')){
  const form=document.createElement('form');form.method='post';form.action='/dart2/logout'
  form.innerHTML='<button type="submit">Sign out</button>';document.querySelector('header>div').insertBefore(form,$('dow'))
 }
-if(location.protocol!=='file:')setInterval(async()=>{try{let r=await fetch(location.pathname.startsWith('/dart2')?'/dart2/state':'/state',{cache:'no-store',signal:AbortSignal.timeout(1800)});if(r.status===401){location.reload();return}if(!r.ok)throw Error();data=await r.json();online=true}catch{online=false}draw()},2000)
+if(location.protocol!=='file:'){
+ let request=0
+ async function refresh(){
+  const id=++request
+  try{
+   const r=await fetch(location.pathname.startsWith('/dart2')?'/dart2/state':'/state',{cache:'no-store',signal:AbortSignal.timeout(1800)})
+   if(id!==request)return
+   if(r.status===401){location.reload();return}
+   if(!r.ok)throw Error()
+   const next=await r.json()
+   if(id!==request)return
+   data=next;online=true
+  }catch{if(id!==request)return;online=false}
+  draw()
+ }
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){
+   $('feed').textContent='Refreshing · Last known values from '+(data.updated||'—')+' ET'
+   refresh()
+  }
+ })
+ setInterval(refresh,2000)
+}
 </script></html>
