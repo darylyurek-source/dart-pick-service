@@ -1,13 +1,21 @@
-// Add only the read-only paper desk to the existing public HTTP listener.
-// The private snapshot inbox does not expose a public route or send commands.
+// Preserve the public paper desk and keep authenticated controls on a separate route.
 import http from 'node:http';
 import {randomBytes,createHmac,timingSafeEqual} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {manualControls} from './manual-close.mjs';
 const relay=process.env.DART_RELAY_SECRET;
 const template=readFileSync(new URL('./desk.html',import.meta.url),'utf8');
 const random=()=>randomBytes(32).toString('hex');
 const same=(a,b)=>typeof a==='string' && /^[0-9a-f]{64}$/.test(a) && timingSafeEqual(Buffer.from(a),Buffer.from(b));
-let last=0,data;
+let last=0,data,snapshot;
+const controlsScript=readFileSync(new URL('./manual-close-browser.js',import.meta.url),'utf8');
+const controls=manualControls({hasPosition:(account,symbol,position)=>{
+ const book=snapshot?.accounts?.[account];
+ return Date.now()-last<=10000 && book?.status==='Trading' &&
+  typeof position==='string' && /^[a-f0-9]{32}-[0-9]+$/.test(position) &&
+  book.positions?.some(p=>p.symbol===symbol&&p.position_id===position&&p.shares>0&&
+   !['manual_close','hard_loss','trailing_exit','mandatory'].includes(p.pending));
+}});
 function read(req,max,done){
  let body='',size=0;
  req.setTimeout(5000,()=>req.destroy());
@@ -18,6 +26,10 @@ function read(req,max,done){
 }
 if(relay?.length>=32){
  const inbox=http.createServer((req,res)=>{
+  if(req.url==='/manual-controls'){
+   controls.privateRoute(req,res).catch(()=>{if(!res.headersSent)res.writeHead(503).end();else res.end()});
+   return;
+  }
   const t=Number(req.headers['x-desk-ms']);
   if(req.method!=='POST'||req.url!=='/snapshot'||!Number.isSafeInteger(t)||Math.abs(Date.now()-t)>12000){
    res.writeHead(403).end();return;
@@ -29,7 +41,7 @@ if(relay?.length>=32){
     const d=JSON.parse(body);
     if(!['morning','afternoon','adaptive'].every(k=>d.accounts[k]?.label))throw Error();
     if(!last)console.log('Paper dashboard received authenticated snapshot');
-    data=body;last=t;res.writeHead(204).end();
+    data=body;snapshot=d;last=t;res.writeHead(204).end();
    }catch{res.writeHead(400).end()}
   });
  });
@@ -75,14 +87,14 @@ async function calendarResponse(res){
  res.setHeader('Content-Type','application/json');
  res.end(JSON.stringify({picks:Object.fromEntries(lockedPicks),status:calendarStatus}));
 }
-function desk(req,res){
+async function desk(req,res){
  const path=req.url.split('?')[0], nonce=random();
  res.setHeader('Cache-Control','private, no-store');
  res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');
  res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'self'");
  res.setHeader('Content-Type','text/html; charset=utf-8');
- if(path==='/dart2/sign-in' && ['GET','POST'].includes(req.method))return res.writeHead(303,{Location:'/dart2/'}).end();
+ if(await controls.publicRoute(req,res,new URL(req.url,'http://dart.invalid')))return;
  if(req.method!=='GET')return res.writeHead(405).end();
  const calendar=path==='/dart2/calendar';
  const state=path==='/dart2/state'||calendar;
@@ -90,7 +102,9 @@ function desk(req,res){
  if(calendar)return calendarResponse(res);
  if(Date.now()-last>10000)return res.writeHead(503).end(state?'':'<meta http-equiv="refresh" content="5">Dashboard disconnected. Waiting for the paper worker.');
  if(state){res.setHeader('Content-Type','application/json');return res.end(data)}
- res.end(template.replace('<script>','<script nonce="'+nonce+'">').replace('__DESK__',()=>data.replaceAll('<','\\u003c')));
+ res.end(template.replace('<script>','<script nonce="'+nonce+'">').replace('__DESK__',()=>data.replaceAll('<','\\u003c'))
+  .replace("mandatory:'Mandatory close'","manual_close:'Manual close',mandatory:'Mandatory close'")
+  .replace('</script></html>',()=>'</script><script nonce="'+nonce+'">'+controlsScript+'</script></html>'));
 }
 // Preserve existing application handling for every other URL and server.
 const listen=http.Server.prototype.listen;
@@ -100,7 +114,10 @@ http.Server.prototype.listen=function(...args){
   const original=this.listeners('request')[0];
   this.off('request',original);
   this.on('request',function(req,res){
-   if(/^\/dart2(?:[/?]|$)/.test(req.url))return desk(req,res);
+   if(/^\/dart2(?:[/?]|$)/.test(req.url)){
+    desk(req,res).catch(()=>{if(!res.headersSent)res.writeHead(503).end();else res.end()});
+    return;
+   }
    return original.call(this,req,res);
   });
   console.log('Read-only paper dashboard route installed');
