@@ -25,6 +25,7 @@ header>div,.line{display:flex;align-items:center;justify-content:space-between;g
 header>div{min-height:clamp(74px,5.5vw,98px);padding:10px 0;border-bottom:1px solid #456287;margin-left:2.3vw}
 strong{font-size:1.7em;border-left:1px solid white;padding-left:2.3vw}
 .badge{color:#8fe0ff;border:1px solid #35c5ff;padding:.5em 1em;border-radius:7px;font-size:.83em;font-weight:650}
+#clock{font-size:.95em;font-weight:650;white-space:nowrap}#clock.late{color:#ffb4bc}
 #feed{font-size:.84em;text-align:center;flex:1 1 200px}
 #dow{background:white;color:#071933;display:flex;align-items:center;justify-content:center;gap:.15em .65em;flex-wrap:wrap;padding:.48em .85em;border-radius:10px;font-size:clamp(13px,1.08vw,18px);max-width:min(100%,24em)}
 #dowPrice{white-space:pre;font-weight:650}
@@ -117,7 +118,7 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 </nav>
 <div class="bottom"><div id="mode"></div>Starting capital <span id="capital"></span></div>
 </aside>
-<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="feed"></small><div id="dow"><b>DJIA · Approx.</b><span id="dowPrice">Unavailable</span><small id="dowDetail"></small></div></div><nav aria-label="Paper account"></nav></header>
+<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="clock"></small><small id="feed"></small><div id="dow"><b>DJIA · Approx.</b><span id="dowPrice">Unavailable</span><small id="dowDetail"></small></div></div><nav aria-label="Paper account"></nav></header>
 <main><div class="line title"><div><h1 id="account"></h1><p id="rule"></p></div><span id="phase"></span></div>
 <div class="cards" id="cards"></div>
 <section id="selection" hidden>
@@ -325,6 +326,19 @@ function draw(){
   a.closed?'Closed position details unavailable':'No positions closed today',rows.map(x=>x.net))
  $('note').textContent='Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
 }
+const eastClock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
+// Live Eastern clock beside the age of the values on screen.
+function tick(){
+ const now=eastClock.format(new Date()),seconds=t=>t.split(':').reduce((a,x)=>a*60+Number(x),0)
+ let age=null
+ if(data.updated&&data.status==='Receiving'){
+  age=(seconds(now)-seconds(data.updated)+86400)%86400
+  if(age>43200)age=0 // This computer's clock is slightly behind the server.
+ }
+ $('clock').textContent=now+' ET'+(age===null?'':' · data '+age+' s old')
+ $('clock').className=age>10?'late':''
+}
+tick();setInterval(tick,1000)
 draw()
 if(location.protocol!=='file:'){
  let request=0
