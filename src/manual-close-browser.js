@@ -4,7 +4,23 @@
  const bar = document.createElement('div');
  const notice = document.createElement('div');
  notice.setAttribute('role','status');
- bar.hidden = true;
+ bar.className = 'close-session';
+ notice.className = 'close-notice';
+ const style = document.createElement('style');
+ style.textContent = `
+  .close-session{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:.45em 1em .65em;color:#41536a;font-size:.83em}
+  .close-session a,.close-session button{background:#173b65;color:white;border-radius:6px;padding:.38em .8em;text-decoration:none;font:inherit;font-weight:600;white-space:nowrap}
+  .close-notice:not(:empty){padding:.25em 1em .65em;color:#a32230;font-size:.87em}
+  #positions td,#positions th{padding-inline:clamp(8px,.85vw,16px)}
+  #positions [data-close-control]{position:sticky;right:0;text-align:center;background:#fff;box-shadow:-1px 0 #cadff4}
+  #positions th[data-close-control]{background:var(--pale)}
+  #positions .close-now{background:#b42331;color:#fff;border:0;border-radius:6px;min-width:100px;padding:.46em .7em;font-size:.88em;font-weight:650;white-space:nowrap}
+  #positions .close-now:not(:disabled):hover{background:#8e1927}
+  #positions .close-now:focus-visible{outline:3px solid #0b6ecb;outline-offset:2px}
+  #positions .close-now:disabled{background:#e8edf3;color:#526377;cursor:not-allowed}
+ `;
+ document.head.append(style);
+ bar.textContent = 'Checking owner sign-in…';
  panel.before(bar,notice);
  const inFlight = new Map();
  const exits = new Set(['manual_close','hard_loss','trailing_exit','mandatory']);
@@ -13,7 +29,7 @@
   window_closed:'The trading window has closed.',
   position_unavailable:'That position is no longer available in this account.'
  };
- let approved = false;
+ let approved = false, enabled = false;
  const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 
  async function request(path, body) {
@@ -30,33 +46,37 @@
   const table = panel.querySelector('table'), book = data.accounts[selected];
   if (!table || !book) return;
   for(const el of table.querySelectorAll('[data-close-control]'))el.remove();
-  if (!approved || !online) return;
   const holdings = book.positions.filter(p=>p.shares>0);
   const rows = [...table.querySelectorAll('tbody tr')];
   if (!holdings.length || rows.length !== holdings.length) return;
   const header = document.createElement('th');
   header.dataset.closeControl='';
   header.scope='col';
-  header.textContent='Close';
+  header.textContent='Action';
   table.querySelector('thead tr').append(header);
   rows.forEach((row,index)=>{
    const position=holdings[index];
-   if(row.cells[1]?.textContent!==position.symbol||!position.position_id) return;
+   if(row.cells[1]?.textContent!==position.symbol) return;
+   const account = selected;
    const cell=document.createElement('td');
    cell.dataset.closeControl='';
    const button=document.createElement('button');
    const closing=inFlight.has(position.position_id)||exits.has(position.pending);
    button.type='button';
-   button.disabled=closing||book.status!=='Trading';
-   button.textContent=closing?'Closing…':'Close Position Now';
-   button.onclick=()=>closePosition(selected,position,button);
+   button.className='close-now';
+   button.disabled=!approved||!online||!position.position_id||closing||book.status!=='Trading';
+   button.textContent=closing?'Closing…':'Close Now';
+   button.setAttribute('aria-label',(closing?'Closing ':'Close Now: ')+position.symbol+' '+position.side);
+   button.title=closing?'Exit already pending':!online?'Dashboard disconnected':!enabled?'Owner controls unavailable':!approved?'Sign in to close positions':!position.position_id?'Position ID unavailable':book.status!=='Trading'?'Trading window closed':position.side==='LONG'?'Sell remaining shares':'Cover remaining shares';
+   button.onclick=()=>closePosition(account,position,button);
    cell.append(button);row.append(cell);
   });
  }
 
  async function closePosition(account, position, button) {
   const key=position.position_id;
-  if (!approved||button.disabled||inFlight.has(key)) return;
+  if (!approved||!online||button.disabled||inFlight.has(key)||account!==selected) return;
+  if (!data.accounts[account]?.positions.some(p=>p.position_id===key&&p.symbol===position.symbol&&p.shares>0)) return;
   inFlight.set(key,'queued');
   button.disabled=true;button.textContent='Closing…';
   notice.textContent='';
@@ -81,11 +101,14 @@
 
  async function session() {
   try {
-   const {enabled,signedIn}=await request('session');
-   approved=signedIn;
-   bar.hidden=!enabled;
+   const state=await request('session');
+   enabled=state.enabled===true;
+   approved=enabled&&state.signedIn===true;
    bar.replaceChildren();
-   if(signedIn){
+   const status=document.createElement('span');
+   status.textContent=approved?'Owner signed in · Close Now exits the selected paper position.':enabled?'Sign in as owner to enable Close Now.':'Manual-close controls unavailable.';
+   bar.append(status);
+   if(approved){
     const out=document.createElement('button');
     out.type='button';out.textContent='Sign Out';
     out.onclick=async()=>{
@@ -98,7 +121,7 @@
     link.href='/dart2/sign-in';link.textContent='Sign In';
     bar.append(link);
    }
-  }catch{approved=false;bar.hidden=true}
+  }catch{approved=false;enabled=false;bar.textContent='Owner sign-in unavailable. Close Now is disabled.'}
   controls();
  }
  if(new URLSearchParams(location.search).get('sign-in')==='failed')
