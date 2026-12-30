@@ -54,6 +54,9 @@ article b{display:block;font-size:clamp(20px,2vw,38px);line-height:1.35;letter-s
 section{margin-top:var(--space)}
 section .line{padding:.55em 1em}
 .scroll{overflow:auto}
+#positions :is(th,td).press,#closedPositions :is(th,td).press{text-align:center;padding-inline:.6em}
+td.press{color:#00735d;font-weight:700}
+#closedPositions :is(th,td):not(.press){padding-inline:clamp(6px,.8vw,15px)}
 table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}
 td,th{padding:.55em 1.55em;border-top:1px solid var(--border)}
 th{font-size:.9em;background:var(--pale);padding-block:.48em}
@@ -138,7 +141,16 @@ for(let [k,a] of Object.entries(data.accounts)){
  let b=document.createElement('button');b.innerHTML='<b>'+safe(a.label)+'</b><small>'+a.start+' – '+a.stop+' ET</small>'
  b.onclick=()=>{selected=k;location.hash=k;draw()};b.dataset.key=k;nav.append(b)
 }
-function table(cols,rows,empty,profits=[]){return '<table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map((row,j)=>'<tr>'+row.map((x,i)=>'<td class="'+(['Gross P&L','Net P&L'].includes(cols[i])?tone(profits[j]):'')+'">'+safe(x)+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+cols.length+'">'+empty+'</td></tr>')+'</tbody></table>'}
+const pressHeaders=['Press 1','Press 2','Press 3']
+function pressCells(position){
+ return pressHeaders.map((_,i)=>position.presses?.[i]===true?'✓':position.presses?.[i]===false?'':'—')
+}
+function positionSide(x){
+ if(!x.pending||/^press_[123]$/.test(x.pending))return x.side
+ const pending={trailing_exit:'Trailing stop',hard_loss:'Hard stop',mandatory:'Mandatory close',manual_close:'Manual close',protection:'Profit Protection'}
+ return x.side+' · '+(pending[x.pending]||x.pending)+' pending'
+}
+function table(cols,rows,empty,profits=[]){return '<table><thead><tr>'+cols.map(x=>(pressHeaders.includes(x)?'<th class="press">':'<th>')+x+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map((row,j)=>'<tr>'+row.map((x,i)=>'<td class="'+(pressHeaders.includes(cols[i])?'press':['Gross P&L','Net P&L'].includes(cols[i])?tone(profits[j]):'')+'">'+safe(x)+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+cols.length+'">'+empty+'</td></tr>')+'</tbody></table>'}
 const indexNumber=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 const signedNumber=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2,signDisplay:'exceptZero'})
 function drawDow(q){
@@ -315,19 +327,18 @@ function draw(){
   '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
   (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
  const asOf=a.completed_day?' · '+a.completed_day:data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
- const pendingExit={trailing_exit:'Trailing stop · Exit pending',hard_loss:'Hard stop · Exit pending',mandatory:'Mandatory close · Exit pending'}
  const held=a.positions.filter(x=>x.shares>0),waiting=a.pending_entries||a.positions.filter(x=>x.shares===0)
  $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'+asOf
  $('awaiting').hidden=!waiting.length && a.reconciled!==false
  $('awaiting').textContent=(a.reconciled===false?'Fill reconciliation mismatch. ':'')+(waiting.length?'Awaiting first fill · '+waiting.map(x=>x.symbol+' '+x.side).join(', '):'')
- $('positions').innerHTML=table(['Position','Symbol','Side','Shares','Last price','Gross P&L','Order'],held.map(x=>[x.position?'#'+x.position:'—',x.symbol,x.side,x.shares,money(x.mark),money(x.gross),pendingExit[x.pending]||x.pending||'—']),'No open positions',held.map(x=>x.gross))
+ $('positions').innerHTML=table(['Position','Symbol','Side','Shares','Last price','Gross P&L',...pressHeaders],held.map(x=>[x.position?'#'+x.position:'—',x.symbol,positionSide(x),x.shares,money(x.mark),money(x.gross),...pressCells(x)]),'No open positions',held.map(x=>x.gross))
  $('fees').innerHTML=[['Commissions',c.commissions],['Regulatory fees',c.regulatory_fees],['Additional slippage',c.additional_slippage]].map(([l,v])=>'<span>'+l+' <b>'+money(v)+'</b></span>').join('')
  const rows=a.closed_positions||[]
  $('count').textContent=rows.length+' closed · Newest first'+asOf
  const exitReason={hard_loss:'Hard stop',trailing_exit:'Trailing stop',mandatory:'Mandatory close',protection:'Profit protection'}
  const price=v=>'$'+v.toFixed(4)
- $('closedPositions').innerHTML=table(['Position','Symbol','Side','Opened ET','Closed ET','Shares','Avg entry','Avg exit','Net P&L','Exit reason'],
-  rows.map(x=>['#'+x.position,x.symbol,x.side,x.opened,x.closed,x.shares,price(x.entry),price(x.exit),money(x.net),exitReason[x.reason]||x.reason]),
+ $('closedPositions').innerHTML=table(['Position','Symbol','Side','Opened ET','Closed ET','Shares','Avg entry','Avg exit','Net P&L',...pressHeaders,'Exit reason'],
+  rows.map(x=>['#'+x.position,x.symbol,x.side,x.opened,x.closed,x.shares,price(x.entry),price(x.exit),money(x.net),...pressCells(x),exitReason[x.reason]||x.reason]),
   a.closed?'Closed position details unavailable':'No positions closed in this session',rows.map(x=>x.net))
  $('note').textContent=a.completed_day?'Paper only · Completed session '+a.completed_day:'Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
 }
