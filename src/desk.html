@@ -128,6 +128,7 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 <div class="line"><h2>Selection Calendar</h2><div class="legend"><span><i class="active"></i>B · Active</span><span><i class="quiet"></i>C · Quiet</span></div></div>
 <div class="months" id="months"></div><div id="calendarNote"></div></section>
 <section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div><div id="awaiting" hidden></div></section>
+<section id="protectionSection" hidden><div class="line"><h2>Profit protection and exits</h2><small>One row per order · Newest fill first</small></div><div class="scroll" id="protectionRows"></div></section>
 <section><div class="line"><h2>Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
 <section><div class="line"><h2>Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
 <section id="history"><div class="line"><h2>History · Last 30 Trading Days</h2><small>Select a date for settings · <mark>Changed since previous session</mark></small></div>
@@ -272,19 +273,22 @@ function drawHistory(){
  const opened=new Set([...box.querySelectorAll('button[aria-expanded=true]')].map(b=>b.id))
  const amount=x=>'<td class="'+tone(x)+'">'+money(x)+'</td>'
  const percent=x=>'<td class="'+tone(x)+'">'+(x==null?'—':x.toFixed(2)+'%')+'</td>'
- function cells(r){
-  return '<td>'+(r.count??'—')+'</td>'+amount(r.net)+percent(r.percent)+amount(r.cumulative)+'<td>'+money(r.cash)+'</td>'
+ // The archive supplies a rolling window. Never infer balances outside it.
+ const first=history.rows[0]
+ const windowOpen=first.opening_cash ?? first.settings?.capital ?? data.accounts[selected].capital
+ function cells(r,opening){
+  return '<td>'+money(opening)+'</td><td>'+(r.count??'—')+'</td>'+amount(r.net)+percent(r.percent)+amount(r.cumulative)+'<td>'+money(r.cash)+'</td>'
  }
  let previous=history.previous
- const rows=history.rows.map(r=>{
+ const rows=history.rows.map((r,index)=>{
   const id=selected+'-'+r.day, open=opened.has(id)
   const fields='<div class="tickers"><b>Stocks traded</b> · '+tickerList(r.tickers)+'</div>'+selectionDetails(r.settings,previous)
   previous=r.settings
-  return '<tr><td><button type="button" id="'+id+'" aria-expanded="'+open+'" aria-controls="details-'+id+'">'+safe(r.day)+'</button></td>'+cells(r)+'</tr>'+
-   '<tr id="details-'+id+'"'+(open?'':' hidden')+'><td colspan="6">'+fields+'</td></tr>'
+  return '<tr><td><button type="button" id="'+id+'" aria-expanded="'+open+'" aria-controls="details-'+id+'">'+safe(r.day)+'</button></td>'+cells(r,index===0?windowOpen:history.rows[index-1].cash)+'</tr>'+
+   '<tr id="details-'+id+'"'+(open?'':' hidden')+'><td colspan="7">'+fields+'</td></tr>'
  }).join('')
- box.innerHTML=(data.history_error?'<p role="alert">Some sessions could not be verified. History may be incomplete.</p>':'')+'<table><thead><tr><th>Date</th><th>Stocks Traded</th><th>Cash Made<br><small>After costs</small></th><th>Daily Return</th><th>Cumulative Cash Made</th><th>Window Closing Cash</th></tr></thead><tbody>'+rows+
-  '</tbody><tfoot><tr><th>Window total<br><small>Average daily return</small></th>'+cells(history.total)+'</tr></tfoot></table>'
+ box.innerHTML=(data.history_error?'<p role="alert">Some sessions could not be verified. Balances include only verified sessions in this window.</p>':'')+'<div style="display:flex;flex-wrap:wrap;gap:.4em 2em;margin:.6em 0"><span>Start Date <strong>'+safe(first.day)+'</strong></span><span>Opening Cash <strong>'+money(windowOpen)+'</strong></span></div><small>Balances cover the displayed trading window only.</small><table><thead><tr><th>Date</th><th>Opening Cash</th><th>Stocks Traded</th><th>Cash Made<br><small>After costs</small></th><th>Daily Return</th><th>Cumulative Cash Made</th><th>Closing Cash</th></tr></thead><tbody>'+rows+
+  '</tbody><tfoot><tr><th>Window total<br><small>Average daily return</small></th>'+cells(history.total,windowOpen)+'</tr></tfoot></table>'
 }
 $('historyRows').onclick=event=>{
  const button=event.target.closest('button')
@@ -294,7 +298,13 @@ $('historyRows').onclick=event=>{
  $(button.getAttribute('aria-controls')).hidden=!open
 }
 
+function easternDate(now){
+ const parts=Object.fromEntries(eastDay.formatToParts(now).map(p=>[p.type,p.value]))
+ return [parts.year,parts.month,parts.day].join('-')
+}
+let displayedDay
 function draw(){
+ displayedDay=easternDate(new Date())
  drawHistory()
  showCalendar()
  drawDow(data.djia)
@@ -313,8 +323,12 @@ function draw(){
  $('feed').textContent=!online?'Connection lost · Last known values':location.protocol==='file:'?'OFFLINE PREVIEW':data.status+' · '+(data.date||'No session')+' · Last frame '+(data.feed||'—')+' ET'
  if(online&&a.completed_day)$('feed').textContent='Completed · '+a.completed_day+' · Next window '+a.next_start+' – '+a.next_stop+' ET'
  const stats=a.performance||{}
+ // Archived books can remain visible until their individual windows open.
+ const bookDay=a.completed_day||data.date
+ const priorDay=bookDay && bookDay<displayedDay
+ const realized=priorDay||(!bookDay && a.status==='Scheduled')?0:stats.realized
  const metrics=[
-  ["Realized Gains",stats.realized,true],
+  ["Today's Realized Gains",realized,true],
   ["Realized + Unrealized Gains",n,true],
   ['Positions Opened',stats.opened],
   ['Press 1',stats.press_1],
@@ -337,6 +351,12 @@ function draw(){
  $('count').textContent=rows.length+' closed · Newest first'+asOf
  const exitReason={hard_loss:'Hard stop',trailing_exit:'Trailing stop',mandatory:'Mandatory close',protection:'Profit protection'}
  const price=v=>'$'+v.toFixed(4)
+ const exits=a.protection_exits||[]
+ $('protectionSection').hidden=!exits.length
+ $('protectionRows').innerHTML=exits.length?table(
+  ['Position','Symbol','Last fill ET','Action','Reason','Shares filled','Avg fill','Shares remaining'],
+  exits.map(x=>['#'+x.position,x.symbol,x.time,x.action,exitReason[x.reason]||x.reason,x.shares,price(x.price),x.remaining]),''):''
+ if(exits.length)$('count').textContent+=' · Position totals include protection fills'
  $('closedPositions').innerHTML=table(['Position','Symbol','Side','Opened ET','Closed ET','Shares','Avg entry','Avg exit','Net P&L',...pressHeaders,'Exit reason'],
   rows.map(x=>['#'+x.position,x.symbol,x.side,x.opened,x.closed,x.shares,price(x.entry),price(x.exit),money(x.net),...pressCells(x),exitReason[x.reason]||x.reason]),
   a.closed?'Closed position details unavailable':'No positions closed in this session',rows.map(x=>x.net))
@@ -345,7 +365,9 @@ function draw(){
 const eastClock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
 // Live Eastern clock beside the age of the values on screen.
 function tick(){
- const now=eastClock.format(new Date()),seconds=t=>t.split(':').reduce((a,x)=>a*60+Number(x),0)
+ const instant=new Date()
+ if(displayedDay && easternDate(instant)!==displayedDay)draw()
+ const now=eastClock.format(instant),seconds=t=>t.split(':').reduce((a,x)=>a*60+Number(x),0)
  let age=null
  if(data.updated&&data.status==='Receiving'){
   age=(seconds(now)-seconds(data.updated)+86400)%86400
