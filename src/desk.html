@@ -126,7 +126,7 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 <div class="months" id="months"></div><div id="calendarNote"></div></section>
 <section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div><div id="awaiting" hidden></div></section>
 <section><div class="line"><h2>Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
-<section><div class="line"><h2>Today's Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
+<section><div class="line"><h2>Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
 <section id="history"><div class="line"><h2>History · Last 30 Trading Days</h2><small>Select a date for settings · <mark>Changed since previous session</mark></small></div>
 <div class="scroll" id="historyRows"></div></section>
 <footer id="note"></footer></main>
@@ -250,11 +250,11 @@ function tickerList(tickers){
 }
 function drawHistory(){
  const box=$('historyRows'), history=data.accounts[selected].history
- const signature=JSON.stringify([selected,history,data.history_error])
+ const signature=JSON.stringify([selected,history,data.history_error,data.history_loading])
  if(signature===lastHistory)return
  lastHistory=signature
  if(!history?.rows.length){
-  box.textContent=data.history_error?'History unavailable.':'No completed sessions recorded yet.'
+  box.textContent=data.history_loading?'Loading history…':data.history_error?'History unavailable.':'No completed sessions available for this account.'
   return
  }
  const opened=new Set([...box.querySelectorAll('button[aria-expanded=true]')].map(b=>b.id))
@@ -271,7 +271,7 @@ function drawHistory(){
   return '<tr><td><button type="button" id="'+id+'" aria-expanded="'+open+'" aria-controls="details-'+id+'">'+safe(r.day)+'</button></td>'+cells(r)+'</tr>'+
    '<tr id="details-'+id+'"'+(open?'':' hidden')+'><td colspan="6">'+fields+'</td></tr>'
  }).join('')
- box.innerHTML='<table><thead><tr><th>Date</th><th>Stocks Traded</th><th>Cash Made<br><small>After costs</small></th><th>Daily Return</th><th>Cumulative Cash Made</th><th>Closing Cash</th></tr></thead><tbody>'+rows+
+ box.innerHTML=(data.history_error?'<p role="alert">Some sessions could not be verified. History may be incomplete.</p>':'')+'<table><thead><tr><th>Date</th><th>Stocks Traded</th><th>Cash Made<br><small>After costs</small></th><th>Daily Return</th><th>Cumulative Cash Made</th><th>Window Closing Cash</th></tr></thead><tbody>'+rows+
   '</tbody><tfoot><tr><th>Window total<br><small>Average daily return</small></th>'+cells(history.total)+'</tr></tfoot></table>'
 }
 $('historyRows').onclick=event=>{
@@ -286,20 +286,25 @@ function draw(){
  drawHistory()
  showCalendar()
  drawDow(data.djia)
- for(let b of nav.children)b.setAttribute('aria-pressed',String(b.dataset.key===selected))
+ for(let b of nav.children){
+  const item=data.accounts[b.dataset.key]
+  b.setAttribute('aria-pressed',String(b.dataset.key===selected))
+  b.querySelector('small').textContent=(item.next_start?'Next · ':'')+(item.next_start||item.start)+' – '+(item.next_stop||item.stop)+' ET'
+ }
  let a=data.accounts[selected],c=a.costs,n=c.net_pnl
  $('capital').textContent=money(a.capital)
  $('mode').dataset.state=online?a.status:'Disconnected'
  $('mode').textContent='Paper trading · '+$('mode').dataset.state
- $('account').textContent=a.label
+ $('account').textContent=a.label+(a.completed_day?' · '+a.completed_day:'')
  $('rule').textContent=(a.reverse?'Reversed DART B2 direction':'Standard DART B2 direction')+' · '+a.start+' – '+a.stop+' ET'
  $('phase').textContent=online?a.status:'Disconnected'
  $('feed').textContent=!online?'Connection lost · Last known values':location.protocol==='file:'?'OFFLINE PREVIEW':data.status+' · '+(data.date||'No session')+' · Last frame '+(data.feed||'—')+' ET'
+ if(online&&a.completed_day)$('feed').textContent='Completed · '+a.completed_day+' · Next window '+a.next_start+' – '+a.next_stop+' ET'
  const stats=a.performance||{}
  const metrics=[
-  ["Today's Realized Gains",stats.realized,true],
-  ["Today's Realized + Unrealized Gains",n,true],
-  ['Total Positions Opened Today',stats.opened],
+  ["Realized Gains",stats.realized,true],
+  ["Realized + Unrealized Gains",n,true],
+  ['Positions Opened',stats.opened],
   ['Press 1',stats.press_1],
   ['Press 2',stats.press_2],
   ['Press 3',stats.press_3],
@@ -309,7 +314,7 @@ function draw(){
  $('cards').innerHTML=metrics.map(([label,value,financial])=>
   '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
   (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
- const asOf=data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
+ const asOf=a.completed_day?' · '+a.completed_day:data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
  const pendingExit={trailing_exit:'Trailing stop · Exit pending',hard_loss:'Hard stop · Exit pending',mandatory:'Mandatory close · Exit pending'}
  const held=a.positions.filter(x=>x.shares>0),waiting=a.pending_entries||a.positions.filter(x=>x.shares===0)
  $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'+asOf
@@ -323,8 +328,8 @@ function draw(){
  const price=v=>'$'+v.toFixed(4)
  $('closedPositions').innerHTML=table(['Position','Symbol','Side','Opened ET','Closed ET','Shares','Avg entry','Avg exit','Net P&L','Exit reason'],
   rows.map(x=>['#'+x.position,x.symbol,x.side,x.opened,x.closed,x.shares,price(x.entry),price(x.exit),money(x.net),exitReason[x.reason]||x.reason]),
-  a.closed?'Closed position details unavailable':'No positions closed today',rows.map(x=>x.net))
- $('note').textContent='Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
+  a.closed?'Closed position details unavailable':'No positions closed in this session',rows.map(x=>x.net))
+ $('note').textContent=a.completed_day?'Paper only · Completed session '+a.completed_day:'Paper only · Independent account balances · '+(location.protocol==='file:'?'Static preview. No market connection.':'Updated '+(data.updated||'—')+' ET')+(c.missing_midpoints?' · Missing midpoints '+c.missing_midpoints:'')
 }
 const eastClock=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
 // Live Eastern clock beside the age of the values on screen.
