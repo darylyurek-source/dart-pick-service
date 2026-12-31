@@ -334,8 +334,27 @@ function easternDate(now){
 }
 function runningCash(a,today){
  const cash=a.running_cash
- // Use the selected configuration's verified total on all three tabs.
- return cash?.day && cash.day>=today?cash.opening:cash?.closing
+ if(!cash || cash.day>today)return null
+ // Once archived, the worker's closing balance includes only the selected afternoon.
+ if(cash.day===today){
+  if(engineKey()!=='morning')return cash.closing
+  const net=a.history?.rows.find(row=>row.day===today)?.net
+  return Number.isFinite(net)&&Number.isFinite(cash.opening)?cash.opening+net:null
+ }
+ // During a session the archive runs through the previous trading day.
+ if(data.date!==today || !Number.isFinite(cash.closing))return cash.closing
+ const morning=data.accounts[prefix()+'morning']
+ const closed=book=>book?.status==='Closed' && (!book.completed_day || book.completed_day===today)
+ const verified=book=>book.reconciled && Number.isFinite(book.costs?.net_pnl)
+ if(!closed(morning))return cash.closing
+ if(!verified(morning))return null
+ const subtotal=cash.closing+morning.costs.net_pnl
+ if(engineKey()==='morning')return subtotal
+ const choice=data.classification_selected
+ if(choice!=='adaptive' && choice!=='afternoon')return subtotal
+ const afternoon=data.accounts[prefix()+choice]
+ if(!closed(afternoon))return subtotal
+ return verified(afternoon)?subtotal+afternoon.costs.net_pnl:null
 }
 let displayedDay
 function draw(){
