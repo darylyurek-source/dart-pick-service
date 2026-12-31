@@ -46,7 +46,9 @@ small{font-size:.93em}button small{color:#dae9f9}button[aria-pressed=true] small
 main{background:var(--pale);padding:1.3vw 2vw 1vw;min-height:calc(100vh - 10vw)}
 h1,h2,p{margin:0}h1{font-size:1.65em}h2{font-size:1.17em;letter-spacing:-.02em}
 .title{margin-bottom:1.25em}#phase{background:#dbe9f7;border-radius:8px;padding:.45em 1em}
-.cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space)}
+.cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space)}
+.cards article:last-child{grid-column:1/-1}
+@media(min-width:961px){.cards article:last-child{grid-column:auto}}
 article,section{background:white;border-radius:10px;border:1px solid var(--border);overflow:hidden}
 article{padding:.55em 1em .65em}
 article small{display:block;min-height:2.8em;font-weight:550;color:#344966}
@@ -302,6 +304,17 @@ function easternDate(now){
  const parts=Object.fromEntries(eastDay.formatToParts(now).map(p=>[p.type,p.value]))
  return [parts.year,parts.month,parts.day].join('-')
 }
+function runningCash(a,today){
+ const cash=a.running_cash
+ if(cash!==undefined)return cash?.day && cash.day>=today?cash.opening:cash?.closing
+ // The current worker supplies verified rows only. Never use a truncated window.
+ const rows=a.history?.rows
+ const start='2026-12-28'
+ if(!rows?.length || (rows.length>=30 && rows[0].day>start))return null
+ const results=rows.filter(r=>r.day>=start && r.day<today)
+ if(results.some(r=>!Number.isFinite(r.net)))return null
+ return results.reduce((total,r)=>total+r.net,250000)
+}
 let displayedDay
 function draw(){
  displayedDay=easternDate(new Date())
@@ -326,9 +339,10 @@ function draw(){
  // Archived books can remain visible until their individual windows open.
  const bookDay=a.completed_day||data.date
  const priorDay=bookDay && bookDay<displayedDay
- const realized=priorDay||(!bookDay && a.status==='Scheduled')?0:stats.realized
+ const reset=priorDay||a.status==='Scheduled'||a.status==='Waiting'||data.status==='Standby'
+ const balance=runningCash(a,displayedDay)
  const metrics=[
-  ["Today's Realized Gains",realized,true],
+  ["Today's Realized Gains",stats.realized,true],
   ["Realized + Unrealized Gains",n,true],
   ['Positions Opened',stats.opened],
   ['Press 1',stats.press_1],
@@ -337,6 +351,8 @@ function draw(){
   ['Hard Stop Exits',stats.hard_stops],
   ['Profit Protection Activations',stats.protection]
  ]
+ if(reset)for(const metric of metrics)metric[1]=0
+ metrics.push(['Running Cash',balance,true])
  $('cards').innerHTML=metrics.map(([label,value,financial])=>
   '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
   (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
