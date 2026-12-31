@@ -46,9 +46,11 @@ small{font-size:.93em}button small{color:#dae9f9}button[aria-pressed=true] small
 main{background:var(--pale);padding:1.3vw 2vw 1vw;min-height:calc(100vh - 10vw)}
 h1,h2,p{margin:0}h1{font-size:1.65em}h2{font-size:1.17em;letter-spacing:-.02em}
 .title{margin-bottom:1.25em}#phase{background:#dbe9f7;border-radius:8px;padding:.45em 1em}
-.cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space)}
-.cards article:last-child{grid-column:1/-1}
-@media(min-width:961px){.cards article:last-child{grid-column:auto}}
+.cards{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space)}
+.cards .runningCash{grid-column:1/-1;grid-row:1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.4em 1em;background:var(--navy);padding:1em 1.3em;color:white;border:0}
+.runningCash small{min-height:0;color:white;font-size:1.3em;font-weight:700}
+.runningCash span{display:block;color:#cfe4ff;font-size:.94em;margin-top:.25em}
+.runningCash b{font-size:clamp(30px,3.3vw,60px);line-height:1.15;color:white}
 article,section{background:white;border-radius:10px;border:1px solid var(--border);overflow:hidden}
 article{padding:.55em 1em .65em}
 article small{display:block;min-height:2.8em;font-weight:550;color:#344966}
@@ -111,6 +113,12 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 .dailySettings small{display:block;font-weight:400;font-size:.82em}
 .dailySettings .changed,#history mark{background:#ffeb85;color:#302600}
 #history mark{padding:2px 5px;border-radius:4px}
+#configurations{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:12px;gap:8px}
+#configurations button{font-weight:700;text-align:center;min-height:44px;padding:.55em .2em;border:1px solid #6484a8;border-radius:8px;font-size:clamp(15px,1.12vw,20px)}
+#configurations button[aria-pressed=true]{background:#79ebdc;color:#002151;border-color:#79ebdc}
+header nav button:focus-visible{outline:3px solid #ffc04d;outline-offset:2px}
+header nav button:disabled{opacity:.55;cursor:default}
+#engines{margin-top:10px}
 </style>
 <body>
 <aside>
@@ -123,7 +131,7 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 </nav>
 <div class="bottom"><div id="mode"></div>Starting capital <span id="capital"></span></div>
 </aside>
-<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="clock"></small><small id="feed"></small><div id="dow"><b>DJIA · Approx.</b><span id="dowPrice">Unavailable</span><small id="dowDetail"></small></div></div><nav aria-label="Paper account"></nav></header>
+<header><div><strong>DART 2</strong><span class="badge">PAPER TRADING</span><small id="clock"></small><small id="feed"></small><div id="dow"><b>DJIA · Approx.</b><span id="dowPrice">Unavailable</span><small id="dowDetail"></small></div></div><nav id="configurations" aria-label="DART B2 configuration"></nav><nav id="engines" aria-label="Trading engine"></nav></header>
 <main><div class="line title"><div><h1 id="account"></h1><p id="rule"></p></div><span id="phase"></span></div>
 <div class="cards" id="cards"></div>
 <section id="selection" hidden>
@@ -138,12 +146,32 @@ td,th{padding:8px}article b{font-size:clamp(16px,4.5vw,23px)}.title{gap:6px}h1{f
 <footer id="note"></footer></main>
 <script>
 let data=__DESK__,selected=location.hash.slice(1),online=true
-const $=id=>document.getElementById(id),nav=document.querySelector('header nav'),usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}),money=x=>x==null?'—':usd.format(x),tone=x=>x>0?'up':x<0?'down':'',safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-if(!Object.hasOwn(data.accounts,selected))selected='morning'
-for(let [k,a] of Object.entries(data.accounts)){
- let b=document.createElement('button');b.innerHTML='<b>'+safe(a.label)+'</b><small>'+a.start+' – '+a.stop+' ET</small>'
- b.onclick=()=>{selected=k;location.hash=k;draw()};b.dataset.key=k;nav.append(b)
+const $=id=>document.getElementById(id),nav=$('engines'),configs=$('configurations'),usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}),money=x=>x==null?'—':usd.format(x),tone=x=>x>0?'up':x<0?'down':'',safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const prefixes=['','b_','c_','d_']
+const engines={morning:'Morning',afternoon:'Standard',adaptive:'Adaptive'}
+const engineKey=()=>selected.split('_').pop()
+const prefix=()=>selected.slice(0,selected.length-engineKey().length)
+function selectAccount(key){
+ if(!Object.hasOwn(data.accounts,key))return
+ selected=key
+ location.hash=key
+ draw()
 }
+for(const [index,p] of prefixes.entries()){
+ const b=document.createElement('button')
+ b.textContent='B2-'+'ABCD'[index]
+ b.dataset.prefix=p
+ b.onclick=()=>selectAccount(p+engineKey())
+ configs.append(b)
+}
+for(const [key,label] of Object.entries(engines)){
+ const b=document.createElement('button')
+ b.innerHTML='<b>'+label+'</b><small></small>'
+ b.dataset.engine=key
+ b.onclick=()=>selectAccount(prefix()+key)
+ nav.append(b)
+}
+window.addEventListener('hashchange',()=>draw())
 const pressHeaders=['Press 1','Press 2','Press 3']
 function pressCells(position){
  return pressHeaders.map((_,i)=>position.presses?.[i]===true?'✓':position.presses?.[i]===false?'':'—')
@@ -217,10 +245,10 @@ async function refreshCalendar(){
   }
  }catch{calMessage='Calendar source unavailable'}
  finally{calendarBusy=false}
- if(selected==='adaptive')paintCalendar(eastDay.format(new Date()))
+ if(engineKey()==='adaptive')paintCalendar(eastDay.format(new Date()))
 }
 function showCalendar(){
- const visible=selected==='adaptive'
+ const visible=engineKey()==='adaptive'
  $('selection').hidden=!visible
  if(!visible){clearInterval(calendarTimer);calendarTimer=null;return}
  const today=eastDay.format(new Date())
@@ -306,25 +334,27 @@ function easternDate(now){
 }
 function runningCash(a,today){
  const cash=a.running_cash
- if(cash!==undefined)return cash?.day && cash.day>=today?cash.opening:cash?.closing
- // The current worker supplies verified rows only. Never use a truncated window.
- const rows=a.history?.rows
- const start='2026-12-28'
- if(!rows?.length || (rows.length>=30 && rows[0].day>start))return null
- const results=rows.filter(r=>r.day>=start && r.day<today)
- if(results.some(r=>!Number.isFinite(r.net)))return null
- return results.reduce((total,r)=>total+r.net,250000)
+ // Use the selected configuration's verified total on all three tabs.
+ return cash?.day && cash.day>=today?cash.opening:cash?.closing
 }
 let displayedDay
 function draw(){
+ const requested=location.hash.slice(1)
+ selected=Object.hasOwn(data.accounts,requested)?requested:'morning'
  displayedDay=easternDate(new Date())
  drawHistory()
  showCalendar()
  drawDow(data.djia)
- for(let b of nav.children){
+ for(const b of configs.children){
+  b.disabled=!Object.hasOwn(data.accounts,b.dataset.prefix+engineKey())
+  b.setAttribute('aria-pressed',String(b.dataset.prefix===prefix()))
+ }
+ for(const b of nav.children){
+  b.dataset.key=prefix()+b.dataset.engine
   const item=data.accounts[b.dataset.key]
+  b.disabled=!item
   b.setAttribute('aria-pressed',String(b.dataset.key===selected))
-  b.querySelector('small').textContent=(item.next_start?'Next · ':'')+(item.next_start||item.start)+' – '+(item.next_stop||item.stop)+' ET'
+  b.querySelector('small').textContent=!item?'Unavailable':(item.next_start?'Next · ':'')+(item.next_start||item.start)+' – '+(item.next_stop||item.stop)+' ET'
  }
  let a=data.accounts[selected],c=a.costs,n=c.net_pnl
  $('capital').textContent=money(a.capital)
@@ -341,6 +371,7 @@ function draw(){
  const priorDay=bookDay && bookDay<displayedDay
  const reset=priorDay||a.status==='Scheduled'||a.status==='Waiting'||data.status==='Standby'
  const balance=runningCash(a,displayedDay)
+ const group=selected.includes('_')?selected[0].toUpperCase():'A'
  const metrics=[
   ["Today's Realized Gains",stats.realized,true],
   ["Realized + Unrealized Gains",n,true],
@@ -352,10 +383,12 @@ function draw(){
   ['Profit Protection Activations',stats.protection]
  ]
  if(reset)for(const metric of metrics)metric[1]=0
- metrics.push(['Running Cash',balance,true])
+
  $('cards').innerHTML=metrics.map(([label,value,financial])=>
   '<article><small>'+label+'</small><b class="'+(financial?tone(value):'')+'">'+
-  (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')
+  (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')+
+  '<article class="runningCash"><div><small>Running Cash</small><span>B2-'+group+' · Started December 28, 2026 at $250,000</span></div>'+
+  '<b class="balance">'+money(balance)+'</b></article>'
  const asOf=a.completed_day?' · '+a.completed_day:data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
  const held=a.positions.filter(x=>x.shares>0),waiting=a.pending_entries||a.positions.filter(x=>x.shares===0)
  $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'+asOf
