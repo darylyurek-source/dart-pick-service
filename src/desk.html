@@ -139,8 +139,8 @@ header nav button:disabled{opacity:.55;cursor:default}
 <div class="months" id="months"></div><div id="calendarNote"></div></section>
 <section><div class="line"><h2>Open positions</h2><small id="slots"></small></div><div class="scroll" id="positions"></div><div id="awaiting" hidden></div></section>
 <section id="protectionSection" hidden><div class="line"><h2>Profit protection and exits</h2><small>One row per order · Newest fill first</small></div><div class="scroll" id="protectionRows"></div></section>
-<section><div class="line"><h2>Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
-<section><div class="line"><h2>Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
+<section><div class="line"><h2 id="feesTitle">Trading costs</h2><small>USD</small></div><div id="fees"></div></section>
+<section><div class="line"><h2 id="closedTitle">Closed Positions</h2><small id="count"></small></div><div class="scroll" id="closedPositions"></div></section>
 <section id="history"><div class="line"><h2>History · Last 30 Trading Days</h2><small>Select a date for settings · <mark>Changed since previous session</mark></small></div>
 <div class="scroll" id="historyRows"></div></section>
 <footer id="note"></footer></main>
@@ -376,18 +376,18 @@ function draw(){
   b.querySelector('small').textContent=!item?'Unavailable':(item.next_start?'Next · ':'')+(item.next_start||item.start)+' – '+(item.next_stop||item.stop)+' ET'
  }
  let a=data.accounts[selected],c=a.costs,n=c.net_pnl
+ const bookDay=a.completed_day||data.date
+ const priorDay=Boolean(bookDay && bookDay<displayedDay)
  $('capital').textContent=money(a.capital)
  $('mode').dataset.state=online?a.status:'Disconnected'
  $('mode').textContent='Paper trading · '+$('mode').dataset.state
- $('account').textContent=a.label+(a.completed_day?' · '+a.completed_day:'')
+ $('account').textContent=a.label+' · '+displayedDay
  $('rule').textContent=(a.reverse?'Reversed DART B2 direction':'Standard DART B2 direction')+' · '+a.start+' – '+a.stop+' ET'
- $('phase').textContent=online?a.status:'Disconnected'
+ $('phase').textContent=online?(priorDay&&a.status==='Closed'?'Last session closed':a.status):'Disconnected'
  $('feed').textContent=!online?'Connection lost · Last known values':location.protocol==='file:'?'OFFLINE PREVIEW':data.status+' · '+(data.date||'No session')+' · Last frame '+(data.feed||'—')+' ET'
- if(online&&a.completed_day)$('feed').textContent='Completed · '+a.completed_day+' · Next window '+a.next_start+' – '+a.next_stop+' ET'
+ if(online&&a.completed_day)$('feed').textContent=(priorDay?'Last completed session · ':'Completed · ')+a.completed_day+(a.next_start&&a.next_stop?' · Next window '+a.next_start+' – '+a.next_stop+' ET':'')
  const stats=a.performance||{}
  // Archived books can remain visible until their individual windows open.
- const bookDay=a.completed_day||data.date
- const priorDay=bookDay && bookDay<displayedDay
  const reset=priorDay||a.status==='Scheduled'||a.status==='Waiting'||data.status==='Standby'
  const balance=runningCash(a,displayedDay)
  const group=selected.includes('_')?selected[0].toUpperCase():'A'
@@ -408,7 +408,9 @@ function draw(){
   (financial?money(value):Number.isInteger(value)?value:'—')+'</b></article>').join('')+
   '<article class="runningCash"><div><small>Running Cash</small><span>B2-'+group+' · Started December 28, 2026 at $250,000</span></div>'+
   '<b class="balance">'+money(balance)+'</b></article>'
- const asOf=a.completed_day?' · '+a.completed_day:data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
+ const asOf=priorDay?' · Previous session '+bookDay:a.completed_day?' · '+a.completed_day:data.updated?' · '+(online?'As of ':'Last known ')+data.updated+' ET':''
+ $('feesTitle').textContent='Trading costs'+(priorDay?' · '+bookDay:'')
+ $('closedTitle').textContent='Closed Positions'+(priorDay?' · '+bookDay:'')
  const held=a.positions.filter(x=>x.shares>0),waiting=a.pending_entries||a.positions.filter(x=>x.shares===0)
  $('slots').textContent=held.length+' open · '+a.closed+' closed · '+(held.length+waiting.length)+' / '+a.limit+' slots reserved'+asOf
  $('awaiting').hidden=!waiting.length && a.reconciled!==false
